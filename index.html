@@ -302,7 +302,7 @@ textarea { resize: vertical; min-height: 58px; }
   <div class="header-left">
     <div class="logo">🧾</div>
     <h1><span data-i18n="appTitle">Declaraties</span> <span class="sync-dot" id="syncDot"></span></h1>
-    <span style="font-size:9px;color:var(--muted);font-weight:600;letter-spacing:.3px;margin-left:2px" title="Build versie — vergelijk dit als je twijfelt of de juiste versie geladen is">v2026-12-14.save-fix</span>
+    <span style="font-size:9px;color:var(--muted);font-weight:600;letter-spacing:.3px;margin-left:2px" title="Build versie — vergelijk dit als je twijfelt of de juiste versie geladen is">v2026-12-14.save-fix2</span>
   </div>
   <div class="header-right">
     <button class="btn btn-secondary btn-sm" id="langToggle" onclick="toggleLang()" style="font-size:11px;font-weight:700;min-width:36px">NL</button>
@@ -1697,13 +1697,19 @@ async function addEntry() {
     }
     const wasEdit = !!editingId;
     const savedDate = currentTab === 'km' ? document.getElementById('kmDate').value : (currentTab === 'business' ? document.getElementById('businessDate').value : document.getElementById('otherDate').value);
+    const savedTab = currentTab;
     resetForm();
     const sd = new Date(savedDate);
-    if (sd.getFullYear() !== currentYear || sd.getMonth() !== currentMonth) {
-      toast(t('toastSavedOutside', MONTHS()[currentMonth], currentYear));
-    } else {
-      toast(wasEdit ? t('toastUpdated') : t('toastSaved'));
+    let moved = false;
+    // Spring naar de maand van de opgeslagen declaratie, zodat je hem meteen ziet
+    if (!isNaN(sd) && (sd.getFullYear() !== currentYear || sd.getMonth() !== currentMonth)) {
+      currentYear = sd.getFullYear(); currentMonth = sd.getMonth(); moved = true;
     }
+    // Zet het filter aan dat deze declaratie anders zou verbergen
+    if (savedTab === 'business' && !filterBusiness) { filterBusiness = true; localStorage.setItem('filterBusiness', 'true'); moved = true; }
+    if (savedTab !== 'business' && !filterPersonal) { filterPersonal = true; localStorage.setItem('filterPersonal', 'true'); moved = true; }
+    updateMonthUI();
+    toast(moved ? `✓ Opgeslagen in ${MONTHS()[currentMonth]} ${currentYear}` : (wasEdit ? t('toastUpdated') : t('toastSaved')));
   } catch(e) {
     console.error(e);
     const isTooLarge = /longer than|too large|1048487/i.test(e.message || '');
