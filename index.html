@@ -302,7 +302,7 @@ textarea { resize: vertical; min-height: 58px; }
   <div class="header-left">
     <div class="logo">🧾</div>
     <h1><span data-i18n="appTitle">Declaraties</span> <span class="sync-dot" id="syncDot"></span></h1>
-    <span style="font-size:9px;color:var(--muted);font-weight:600;letter-spacing:.3px;margin-left:2px" title="Build versie — vergelijk dit als je twijfelt of de juiste versie geladen is">v2026-07-09.firebase-fix</span>
+    <span style="font-size:9px;color:var(--muted);font-weight:600;letter-spacing:.3px;margin-left:2px" title="Build versie — vergelijk dit als je twijfelt of de juiste versie geladen is">v2026-12-14.save-fix</span>
   </div>
   <div class="header-right">
     <button class="btn btn-secondary btn-sm" id="langToggle" onclick="toggleLang()" style="font-size:11px;font-weight:700;min-width:36px">NL</button>
@@ -1071,7 +1071,7 @@ let sortMode = localStorage.getItem('sortMode') || 'expense-desc';
 let filterPersonal = localStorage.getItem('filterPersonal') !== 'false';
 let filterBusiness = localStorage.getItem('filterBusiness') !== 'false';
 let pendingKm = [], pendingOther = [], pendingBusiness = [];
-const MAX_PHOTOS_BYTES = 950000;
+const MAX_PHOTOS_BYTES = 900000; // tekens in base64; document-limiet is 1.048.576 bytes
 let editingId = null;
 let deleteId = null, exportScope = 'current', currentExportType = 'personal', stopCount = 0;
 window.currentExportType = currentExportType;
@@ -1482,7 +1482,8 @@ function estimateBase64Bytes(dataUrl) {
   return Math.ceil(base64.length * 0.75);
 }
 function totalPhotosBytes(photos) {
-  return (photos||[]).reduce((s,p) => s + estimateBase64Bytes(p), 0);
+  // Firestore telt de opgeslagen tekst (base64), niet de ruwe bytes: ~33% groter.
+  return (photos||[]).reduce((s,p) => s + (p ? p.length : 0), 0);
 }
 // Firestore rejects a single field value over ~1,048,487 bytes. We compress each
 // photo (downscale + re-encode as JPEG) and, if still too large, progressively
@@ -1506,7 +1507,7 @@ function canvasToJpeg(img, maxDim, quality) {
   canvas.getContext('2d').drawImage(img, 0, 0, width, height);
   return canvas.toDataURL('image/jpeg', quality);
 }
-async function compressPhoto(file, targetBytes = 700000) {
+async function compressPhoto(file, targetBytes = 420000) {
   const rawDataUrl = await new Promise((resolve, reject) => {
     const reader = new FileReader();
     reader.onload = e => resolve(e.target.result);
@@ -1517,7 +1518,7 @@ async function compressPhoto(file, targetBytes = 700000) {
   let maxDim = 1800, quality = 0.75;
   let out = canvasToJpeg(img, maxDim, quality);
   let attempts = 0;
-  while (estimateBase64Bytes(out) > targetBytes && attempts < 7) {
+  while (out.length > targetBytes && attempts < 10) {
     if (quality > 0.4) quality -= 0.12; else maxDim = Math.round(maxDim * 0.8);
     out = canvasToJpeg(img, maxDim, quality);
     attempts++;
@@ -1553,12 +1554,18 @@ function removePhoto(btn, form, idx) {
 window.removePhoto = removePhoto;
 
 
+function withTimeout(promise, ms = 15000) {
+  return Promise.race([
+    promise,
+    new Promise((_, rej) => setTimeout(() => rej(Object.assign(new Error('Geen reactie van Firebase (offline of geblokkeerd?)'), { code: 'timeout' })), ms))
+  ]);
+}
 async function saveEntry(payload) {
   if (editingId) {
     const { uid, createdAt, ...rest } = payload;
-    await updateDoc(doc(db, 'declaraties', editingId), { ...rest, updatedAt: Date.now() });
+    await withTimeout(updateDoc(doc(db, 'declaraties', editingId), { ...rest, updatedAt: Date.now() }));
   } else {
-    await addDoc(collection(db, 'declaraties'), payload);
+    await withTimeout(addDoc(collection(db, 'declaraties'), payload));
   }
 }
 
@@ -1631,7 +1638,7 @@ function cancelEdit() { resetForm(); }
 window.cancelEdit = cancelEdit;
 
 async function addEntry() {
-  if (!db || !currentUser) return;
+  if (!db || !currentUser) { toast('❌ Niet ingelogd of geen verbinding met Firebase — herlaad de pagina'); return; }
   const btn = document.getElementById('addBtn');
   btn.disabled = true;
   try {
@@ -1700,7 +1707,7 @@ async function addEntry() {
   } catch(e) {
     console.error(e);
     const isTooLarge = /longer than|too large|1048487/i.test(e.message || '');
-    toast('❌ ' + (e.code === 'permission-denied' ? t('toastPermDenied') : (isTooLarge ? t('toastPhotosTooLarge') : t('toastSaveFailed') + e.message)));
+    toast('❌ ' + (e.code === 'permission-denied' ? t('toastPermDenied') : (isTooLarge ? t('toastPhotosTooLarge') : t('toastSaveFailed') + (e.code ? '[' + e.code + '] ' : '') + e.message)));
   } finally { btn.disabled = false; }
 }
 window.addEntry = addEntry;
@@ -2433,7 +2440,7 @@ window.saveSettings = saveSettings;
 function formatEur(v) { return '€' + v.toFixed(2).replace('.',',').replace(/\B(?=(\d{3})+(?!\d))/g,'.'); }
 function formatDate(s) { return new Date(s).toLocaleDateString('nl-NL',{day:'2-digit',month:'short',year:'numeric'}); }
 function setLoading(on) { document.getElementById('loadingOverlay').style.display = on ? 'flex' : 'none'; }
-function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), 2200); }
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); setTimeout(() => t.classList.remove('show'), msg.startsWith('❌') ? 6000 : 2200); }
 window.toast = toast;
 function openLightbox(src) { document.getElementById('lightboxImg').src = src; document.getElementById('lightbox').classList.add('open'); }
 window.openLightbox = openLightbox;
